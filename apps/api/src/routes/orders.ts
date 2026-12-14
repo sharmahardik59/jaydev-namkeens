@@ -14,11 +14,11 @@ orderRoutes.get('/', async (c) => {
       s.store_name as storeName,
       s.address as storeAddress,
       s.phone as storePhone,
-      o.total_packs as totalPacks,
-      o.total_weight_kg as totalWeightKg,
-      o.subtotal_inr as subtotalInr,
+      COALESCE(o.total_packs, 0) as totalPacks,
+      COALESCE(o.total_weight_kg, ROUND(o.total_weight_grams / 1000.0, 3)) as totalWeightKg,
+      COALESCE(o.subtotal_inr, ROUND(o.subtotal_paise / 100.0, 2)) as subtotalInr,
       o.status,
-      o.delivery_slot as deliverySlot,
+      COALESCE(o.delivery_slot, 'tomorrow_morning') as deliverySlot,
       o.notes,
       o.idempotency_key as idempotencyKey,
       o.created_at as createdAt,
@@ -53,18 +53,67 @@ orderRoutes.post('/', async (c) => {
   const orderId = crypto.randomUUID();
   const orderNumber = `JN-${Date.now().toString().slice(-6)}`;
   const now = new Date().toISOString();
+  const totalWeightGrams = Math.round(totalWeightKg * 1000);
+  const subtotalPaise = Math.round(subtotalInr * 100);
 
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      'INSERT INTO orders (id, order_number, store_id, total_packs, total_weight_kg, subtotal_inr, status, delivery_slot, notes, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(orderId, orderNumber, storeId, totalPacks, totalWeightKg, subtotalInr, 'pending', body.deliverySlot || 'tomorrow_morning', body.notes || null, idempotencyKey, now, now),
+      `INSERT INTO orders (
+         id, order_number, created_by_user_id, status, customer_type, supply_type,
+         total_weight_grams, subtotal_paise, total_discount_paise, taxable_amount_paise,
+         cgst_paise, sgst_paise, igst_paise, round_off_paise, grand_total_paise,
+         store_id, total_packs, total_weight_kg, subtotal_inr, delivery_slot, notes, idempotency_key, created_at, updated_at
+       ) VALUES (?, ?, ?, 'pending', 'wholesale', 'intrastate', ?, ?, 0, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      orderId,
+      orderNumber,
+      user.id,
+      totalWeightGrams,
+      subtotalPaise,
+      subtotalPaise,
+      subtotalPaise,
+      storeId,
+      totalPacks,
+      totalWeightKg,
+      subtotalInr,
+      body.deliverySlot || 'tomorrow_morning',
+      body.notes || null,
+      idempotencyKey,
+      now,
+      now
+    ),
   ];
 
   for (const item of items) {
+    const unitPaise = Math.round(item.unitPriceInr * 100);
+    const linePaise = Math.round(item.lineTotalInr * 100);
+    const lineGrams = Math.round(item.lineWeightKg * 1000);
     statements.push(
       c.env.DB.prepare(
-        'INSERT INTO order_items (id, order_id, snack_id, snack_name, pack_weight_grams, quantity_packs, unit_price_inr, line_weight_kg, line_total_inr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).bind(crypto.randomUUID(), orderId, item.snackId, item.snackName, item.packWeightGrams, item.quantityPacks, item.unitPriceInr, item.lineWeightKg, item.lineTotalInr)
+        `INSERT INTO order_items (
+           id, order_id, product_id, sku, name, hsn_code, pricing_mode, tax_mode, gst_rate_bps,
+           quantity, weight_grams, unit_rate_paise, taxable_amount_paise, cgst_paise, sgst_paise, igst_paise, line_total_paise,
+           snack_id, snack_name, pack_weight_grams, quantity_packs, unit_price_inr, line_weight_kg, line_total_inr
+         ) VALUES (?, ?, ?, ?, ?, '21069099', 'pack', 'non_gst', 0, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        crypto.randomUUID(),
+        orderId,
+        item.snackId,
+        item.snackId,
+        item.snackName,
+        item.quantityPacks,
+        lineGrams,
+        unitPaise,
+        linePaise,
+        linePaise,
+        item.snackId,
+        item.snackName,
+        item.packWeightGrams,
+        item.quantityPacks,
+        item.unitPriceInr,
+        item.lineWeightKg,
+        item.lineTotalInr
+      )
     );
   }
 
@@ -83,10 +132,9 @@ orderRoutes.patch('/:orderId/status', requireAdmin, async (c) => {
 
   const batch: D1PreparedStatement[] = [];
 
-  // Atomic main stock deduction on transition into dispatched/delivered
   if ((status === 'dispatched' || status === 'delivered') && current.status !== 'dispatched' && current.status !== 'delivered') {
     const { results: items } = await c.env.DB.prepare(
-      'SELECT snack_id, pack_weight_grams, quantity_packs FROM order_items WHERE order_id = ?'
+      'SELECT COALESCE(snack_id, product_id) as snack_id, COALESCE(pack_weight_grams, 500) as pack_weight_grams, COALESCE(quantity_packs, quantity) as quantity_packs FROM order_items WHERE order_id = ?'
     ).bind(orderId).all<Record<string, unknown>>();
 
     for (const line of items) {

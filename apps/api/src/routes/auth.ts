@@ -24,13 +24,14 @@ const GOOGLE_OAUTH_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 
 interface DbUserRow {
   id: string;
-  clerk_user_id: string;
+  clerk_user_id: string | null;
   role: string;
-  full_name: string;
-  email: string;
-  phone: string;
+  name?: string | null;
+  full_name?: string | null;
+  email: string | null;
+  phone: string | null;
   store_id: string | null;
-  onboarding_completed: number;
+  onboarding_completed: number | null;
   password_hash: string | null;
   password_salt: string | null;
   auth_provider: string | null;
@@ -41,12 +42,12 @@ interface DbUserRow {
 function serializeUser(row: DbUserRow) {
   return {
     id: row.id,
-    clerkUserId: row.clerk_user_id,
+    clerkUserId: row.clerk_user_id ?? '',
     role: row.role === 'admin' ? ('admin' as const) : ('store_partner' as const),
-    fullName: row.full_name,
-    email: row.email,
-    phone: row.phone,
-    storeId: row.store_id,
+    fullName: row.full_name || row.name || 'Store Partner',
+    email: row.email ?? '',
+    phone: row.phone ?? '',
+    storeId: row.store_id ?? null,
     onboardingCompleted: Boolean(row.onboarding_completed),
     createdAt: row.created_at,
   };
@@ -69,7 +70,7 @@ async function findUserByIdentifier(db: D1Database, rawIdentifier: string): Prom
   const normalizedPhone = normalizeIndianPhone(trimmed);
   const row = await db
     .prepare(
-      'SELECT * FROM users WHERE LOWER(email) = ? OR phone = ? OR REPLACE(REPLACE(phone, " ", ""), "-", "") = ? LIMIT 1'
+      'SELECT * FROM users WHERE LOWER(COALESCE(email, "")) = ? OR phone = ? OR REPLACE(REPLACE(phone, " ", ""), "-", "") = ? LIMIT 1'
     )
     .bind(lowerEmail, trimmed, normalizedPhone)
     .first<DbUserRow>();
@@ -111,7 +112,7 @@ authRoutes.post('/signup', async (c) => {
     const email = parsed.email.trim().toLowerCase();
     const phone = normalizeIndianPhone(parsed.phone);
 
-    const existing = await c.env.DB.prepare('SELECT id FROM users WHERE LOWER(email) = ? OR phone = ? LIMIT 1')
+    const existing = await c.env.DB.prepare('SELECT id FROM users WHERE LOWER(COALESCE(email, "")) = ? OR phone = ? LIMIT 1')
       .bind(email, phone)
       .first();
     if (existing) {
@@ -121,19 +122,20 @@ authRoutes.post('/signup', async (c) => {
     const { salt, hash } = await hashPassword(parsed.password);
     const userId = `usr-${crypto.randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
+    const cleanName = parsed.fullName.trim();
 
     await c.env.DB.prepare(
-      `INSERT INTO users (id, clerk_user_id, role, full_name, email, phone, store_id, onboarding_completed, password_hash, password_salt, auth_provider, is_active, created_at)
-       VALUES (?, ?, 'store_partner', ?, ?, ?, NULL, 0, ?, ?, 'password', 1, ?)`
+      `INSERT INTO users (id, clerk_user_id, role, name, full_name, email, phone, store_id, onboarding_completed, password_hash, password_salt, auth_provider, is_active, created_at)
+       VALUES (?, ?, 'store_partner', ?, ?, ?, ?, NULL, 0, ?, ?, 'password', 1, ?)`
     )
-      .bind(userId, `local_${userId}`, parsed.fullName.trim(), email, phone, hash, salt, now)
+      .bind(userId, `local_${userId}`, cleanName, cleanName, email, phone, hash, salt, now)
       .run();
 
     const user = {
       id: userId,
       clerkUserId: `local_${userId}`,
       role: 'store_partner' as const,
-      fullName: parsed.fullName.trim(),
+      fullName: cleanName,
       email,
       phone,
       storeId: null,
@@ -248,7 +250,7 @@ authRoutes.post('/reset-password', async (c) => {
   }
 });
 
-// POST /v1/auth/google - Verifies Firebase Auth ID Token or Google OAuth ID Token and issues Jaydev session JWT
+// POST /v1/auth/google
 authRoutes.post('/google', async (c) => {
   try {
     const body = (await c.req.json()) as { idToken?: string; email?: string; fullName?: string };
@@ -262,7 +264,6 @@ authRoutes.post('/google', async (c) => {
     let verifiedName = '';
     let firebaseUid = '';
 
-    // Try Firebase SecureToken JWKS first, then Google OAuth JWKS
     try {
       const fbJwks = createRemoteJWKSet(new URL(FIREBASE_JWKS_URL));
       const { payload } = await jwtVerify(idToken, fbJwks, {
@@ -284,7 +285,7 @@ authRoutes.post('/google', async (c) => {
       return c.json({ ok: false, message: 'Google account did not provide an email address.' }, 400);
     }
 
-    let row = await c.env.DB.prepare('SELECT * FROM users WHERE LOWER(email) = ? OR firebase_uid = ? LIMIT 1')
+    let row = await c.env.DB.prepare('SELECT * FROM users WHERE LOWER(COALESCE(email, "")) = ? OR firebase_uid = ? LIMIT 1')
       .bind(verifiedEmail, firebaseUid)
       .first<DbUserRow>();
 
@@ -292,10 +293,10 @@ authRoutes.post('/google', async (c) => {
       const userId = `usr-g-${crypto.randomUUID().slice(0, 10)}`;
       const now = new Date().toISOString();
       await c.env.DB.prepare(
-        `INSERT INTO users (id, clerk_user_id, role, full_name, email, phone, store_id, onboarding_completed, auth_provider, firebase_uid, is_active, created_at)
-         VALUES (?, ?, 'store_partner', ?, ?, '', NULL, 0, 'google', ?, 1, ?)`
+        `INSERT INTO users (id, clerk_user_id, role, name, full_name, email, phone, store_id, onboarding_completed, password_hash, auth_provider, firebase_uid, is_active, created_at)
+         VALUES (?, ?, 'store_partner', ?, ?, ?, '', NULL, 0, '', 'google', ?, 1, ?)`
       )
-        .bind(userId, `google_${firebaseUid || userId}`, verifiedName, verifiedEmail, firebaseUid, now)
+        .bind(userId, `google_${firebaseUid || userId}`, verifiedName, verifiedName, verifiedEmail, firebaseUid, now)
         .run();
 
       row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<DbUserRow>();

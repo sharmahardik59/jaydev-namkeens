@@ -7,14 +7,14 @@ import type { AppVariables, Env } from '../types';
 function mapUserRow(row: Record<string, unknown>): UserProfile {
   return {
     id: String(row.id),
-    clerkUserId: String(row.clerk_user_id),
+    clerkUserId: String(row.clerk_user_id ?? ''),
     role: row.role === 'admin' ? 'admin' : 'store_partner',
-    fullName: String(row.full_name),
-    email: String(row.email),
-    phone: String(row.phone),
+    fullName: String(row.full_name ?? row.name ?? 'Partner'),
+    email: String(row.email ?? ''),
+    phone: String(row.phone ?? ''),
     storeId: row.store_id ? String(row.store_id) : null,
     onboardingCompleted: Boolean(row.onboarding_completed),
-    createdAt: String(row.created_at),
+    createdAt: String(row.created_at ?? ''),
   };
 }
 
@@ -31,7 +31,7 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: AppVaria
     const localSession = await verifySessionJwt(token, c.env.AUTH_JWT_SECRET);
     if (localSession?.sub) {
       const row = await c.env.DB.prepare(
-        'SELECT id, clerk_user_id, role, full_name, email, phone, store_id, onboarding_completed, created_at FROM users WHERE id = ?'
+        'SELECT id, clerk_user_id, role, COALESCE(full_name, name) as full_name, email, phone, store_id, onboarding_completed, created_at FROM users WHERE id = ?'
       )
         .bind(localSession.sub)
         .first<Record<string, unknown>>();
@@ -52,7 +52,7 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: AppVaria
       const clerkUserId = String(payload.sub ?? '');
 
       const row = await c.env.DB.prepare(
-        'SELECT id, clerk_user_id, role, full_name, email, phone, store_id, onboarding_completed, created_at FROM users WHERE clerk_user_id = ?'
+        'SELECT id, clerk_user_id, role, COALESCE(full_name, name) as full_name, email, phone, store_id, onboarding_completed, created_at FROM users WHERE clerk_user_id = ?'
       )
         .bind(clerkUserId)
         .first<Record<string, unknown>>();
