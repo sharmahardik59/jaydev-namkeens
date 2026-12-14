@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@9.15.0",
+  "pnpm": {
+    "overrides": {
+      "expo-linking": "7.0.3"
+    }
+  },
   "scripts": {
     "dev:web": "pnpm --filter @jaydev/web dev",
     "dev:mobile": "pnpm --filter @jaydev/mobile start",
