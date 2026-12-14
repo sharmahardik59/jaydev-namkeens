@@ -5,12 +5,17 @@
     "scheme": "jaydevnamkeens",
     "version": "1.0.0",
     "orientation": "portrait",
+    "newArchEnabled": false,
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#FFF8F5"
     },
+    "plugins": [
+      "@react-native-firebase/app",
+      "@react-native-google-signin/google-signin"
+    ],
     "ios": {
       "bundleIdentifier": "com.jaydevnamkeens.app",
       "supportsTablet": true,

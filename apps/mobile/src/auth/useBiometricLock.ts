@@ -14,32 +14,42 @@ export function useBiometricLock() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!active) return;
-      if (!hasHardware && !isEnrolled) {
-        setCapability('none');
-        return;
-      }
-      const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
-      if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) {
-        setCapability('face');
-      } else if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) {
-        setCapability('fingerprint');
-      } else {
-        setCapability('device_pin_pattern');
+      try {
+        const hasHardware = await LocalAuthentication.hasHardwareAsync();
+        const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+        if (!active) return;
+        if (!hasHardware && !isEnrolled) {
+          setCapability('none');
+          return;
+        }
+        const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
+        if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) {
+          setCapability('face');
+        } else if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) {
+          setCapability('fingerprint');
+        } else {
+          setCapability('device_pin_pattern');
+        }
+      } catch {
+        if (active) setCapability('none');
       }
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   const authenticate = useCallback(async (promptMessage = 'Unlock Jaydev Namkeens') => {
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false, // Inherits existing device PIN or Pattern automatically
-    });
-    return result.success;
+    try {
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage,
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: false,
+      });
+      return result.success;
+    } catch {
+      return false;
+    }
   }, []);
 
   const enableFromPromptOrSettings = useCallback(async () => {

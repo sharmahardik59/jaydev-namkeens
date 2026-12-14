@@ -6,10 +6,31 @@ export const billRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>()
 
 billRoutes.get('/', async (c) => {
   const user = c.get('user');
+  const sqlBase = `SELECT
+      b.id,
+      b.bill_number as billNumber,
+      b.order_id as orderId,
+      b.store_id as storeId,
+      s.store_name as storeName,
+      s.address as storeAddress,
+      s.phone as storePhone,
+      b.subtotal_inr as subtotalInr,
+      b.tax_enabled as taxEnabled,
+      b.gstin,
+      b.cgst_rate as cgstRate,
+      b.sgst_rate as sgstRate,
+      b.cgst_amount_inr as cgstAmountInr,
+      b.sgst_amount_inr as sgstAmountInr,
+      b.grand_total_inr as grandTotalInr,
+      b.payment_status as paymentStatus,
+      b.issued_at as issuedAt
+    FROM bills b
+    JOIN stores s ON s.id = b.store_id`;
+
   const query =
     user.role === 'admin'
-      ? c.env.DB.prepare('SELECT b.*, s.store_name as storeName, s.address as storeAddress, s.phone as storePhone FROM bills b JOIN stores s ON s.id = b.store_id ORDER BY b.issued_at DESC LIMIT 200')
-      : c.env.DB.prepare('SELECT b.*, s.store_name as storeName, s.address as storeAddress, s.phone as storePhone FROM bills b JOIN stores s ON s.id = b.store_id WHERE b.store_id = ? ORDER BY b.issued_at DESC LIMIT 100').bind(user.storeId);
+      ? c.env.DB.prepare(`${sqlBase} ORDER BY b.issued_at DESC LIMIT 200`)
+      : c.env.DB.prepare(`${sqlBase} WHERE b.store_id = ? ORDER BY b.issued_at DESC LIMIT 100`).bind(user.storeId);
 
   const { results } = await query.all();
   return c.json(results);

@@ -7,10 +7,29 @@ export const orderRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>(
 
 orderRoutes.get('/', async (c) => {
   const user = c.get('user');
+  const sqlBase = `SELECT
+      o.id,
+      o.order_number as orderNumber,
+      o.store_id as storeId,
+      s.store_name as storeName,
+      s.address as storeAddress,
+      s.phone as storePhone,
+      o.total_packs as totalPacks,
+      o.total_weight_kg as totalWeightKg,
+      o.subtotal_inr as subtotalInr,
+      o.status,
+      o.delivery_slot as deliverySlot,
+      o.notes,
+      o.idempotency_key as idempotencyKey,
+      o.created_at as createdAt,
+      o.updated_at as updatedAt
+    FROM orders o
+    JOIN stores s ON s.id = o.store_id`;
+
   const query =
     user.role === 'admin'
-      ? c.env.DB.prepare('SELECT o.*, s.store_name as storeName, s.address as storeAddress, s.phone as storePhone FROM orders o JOIN stores s ON s.id = o.store_id ORDER BY o.created_at DESC LIMIT 200')
-      : c.env.DB.prepare('SELECT o.*, s.store_name as storeName, s.address as storeAddress, s.phone as storePhone FROM orders o JOIN stores s ON s.id = o.store_id WHERE o.store_id = ? ORDER BY o.created_at DESC LIMIT 100').bind(user.storeId);
+      ? c.env.DB.prepare(`${sqlBase} ORDER BY o.created_at DESC LIMIT 200`)
+      : c.env.DB.prepare(`${sqlBase} WHERE o.store_id = ? ORDER BY o.created_at DESC LIMIT 100`).bind(user.storeId);
 
   const { results } = await query.all();
   return c.json(results);

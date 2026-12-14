@@ -12,6 +12,28 @@ export const signInSchema = Yup.object({
     .required('Please enter your password'),
 });
 
+export const signUpSchema = Yup.object({
+  fullName: Yup.string()
+    .trim()
+    .min(2, 'Enter your full name')
+    .required('Full name is required'),
+  email: Yup.string()
+    .trim()
+    .email('Enter a valid email address')
+    .required('Email is required'),
+  phone: Yup.string()
+    .trim()
+    .matches(indianPhoneRegex, 'Enter a valid 10-digit Indian mobile number')
+    .required('Mobile number is required'),
+  password: Yup.string()
+    .min(8, 'Password must be at least 8 characters')
+    .required('Please create a password'),
+  confirmPassword: Yup.string()
+    .oneOf([Yup.ref('password')], 'Passwords do not match')
+    .required('Please confirm your password'),
+  storeName: Yup.string().trim().max(100, 'Store name is too long').optional(),
+});
+
 export const forgotPasswordRequestSchema = Yup.object({
   identifier: Yup.string()
     .trim()

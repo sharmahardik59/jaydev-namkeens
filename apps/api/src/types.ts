@@ -5,6 +5,8 @@ export interface Env {
   CATALOG_KV: KVNamespace;
   CLERK_JWKS_URL: string;
   GEMINI_API_KEY: string;
+  AUTH_JWT_SECRET?: string;
+  FIREBASE_PROJECT_ID?: string;
 }
 
 export interface AppVariables {

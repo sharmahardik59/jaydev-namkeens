@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import type { DeliverySlot, Order, SnackItem } from '@jaydev/domain';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AssistantDrawer } from './components/common/AssistantDrawer';
 import { AppGateBlocker, SoftUpdateBanner } from './components/common/AppGateBlocker';
@@ -20,6 +21,16 @@ import { StoreCatalogPage } from './features/orders/StoreCatalogPage';
 import { StoreCheckoutPage } from './features/orders/StoreCheckoutPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'https://jaydev-namkeens-api.jaydev-namkeens.workers.dev';
+
+interface DashboardSummary {
+  todaySalesInr: number;
+  pendingOrdersCount: number;
+  lowStockCount: number;
+  activeStoresCount: number;
+}
+
 const AppRouter: React.FC = () => {
   useKeyboardFocusScroll();
   const navigate = useNavigate();
@@ -28,17 +39,61 @@ const AppRouter: React.FC = () => {
   const { showConfirm, showToast } = useAppAlert();
   const { isOnline } = useNetworkSync(() => showToast(t.statusOnline));
   const {
+    token,
     isSignedIn,
     role,
     needsStoreOnboarding,
-    markOnboardingComplete,
+    authHeaders,
     signInWithPassword,
+    signUpWithPassword,
     requestPasswordReset,
     completePasswordReset,
     signInWithGoogle,
+    completeStoreOnboarding,
     signOutUser,
   } = useWebAuth();
   const runtimeGate = useAppRuntimeGate();
+
+  const [snacks, setSnacks] = useState<SnackItem[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [summary, setSummary] = useState<DashboardSummary>({
+    todaySalesInr: 0,
+    pendingOrdersCount: 0,
+    lowStockCount: 0,
+    activeStoresCount: 0,
+  });
+  const [pendingCart, setPendingCart] = useState<Record<string, number>>({});
+
+  const loadData = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [invResp, ordResp, sumResp] = await Promise.all([
+        fetch(`${API_BASE_URL}/v1/inventory`, { headers: authHeaders }),
+        fetch(`${API_BASE_URL}/v1/orders`, { headers: authHeaders }),
+        fetch(`${API_BASE_URL}/v1/dashboard/summary`, { headers: authHeaders }),
+      ]);
+      if (invResp.ok) {
+        const invData = (await invResp.json()) as SnackItem[];
+        setSnacks(Array.isArray(invData) ? invData : []);
+      }
+      if (ordResp.ok) {
+        const ordData = (await ordResp.json()) as Order[];
+        setOrders(Array.isArray(ordData) ? ordData : []);
+      }
+      if (sumResp.ok) {
+        const sumData = (await sumResp.json()) as DashboardSummary;
+        setSummary(sumData);
+      }
+    } catch {
+      // Keep last cached data when offline
+    }
+  }, [token, authHeaders]);
+
+  useEffect(() => {
+    if (isSignedIn && !needsStoreOnboarding) {
+      void loadData();
+    }
+  }, [isSignedIn, needsStoreOnboarding, loadData]);
 
   // Hard full-app block: prevents accessing any route, login, or drawer when active
   if (!runtimeGate.decision.canAccessApp) {
@@ -52,14 +107,103 @@ const AppRouter: React.FC = () => {
   }
 
   const askAssistant = async (question: string) => {
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8787';
-    const resp = await fetch(`${baseUrl}/v1/assistant/ask`, {
+    const resp = await fetch(`${API_BASE_URL}/v1/assistant/ask`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({ question, locale }),
     });
     const data = (await resp.json()) as { answer?: string };
     return data.answer ?? 'Unable to answer right now. Please try again.';
+  };
+
+  const handleQuickRestock = async (snackId: string, addKg: number) => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/inventory/${snackId}/restock`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ addKg }),
+      });
+      if (resp.ok) {
+        showToast(`Added +${addKg} kg to stock`);
+        await loadData();
+      } else {
+        showToast('Could not update stock right now.', 'error');
+      }
+    } catch {
+      showToast('Network error while updating stock.', 'error');
+    }
+  };
+
+  const handleDispatchOrder = async (orderId: string) => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'dispatched' }),
+      });
+      if (resp.ok) {
+        showToast('Order dispatched & stock updated');
+        await loadData();
+      } else {
+        showToast('Could not dispatch order right now.', 'error');
+      }
+    } catch {
+      showToast('Network error while dispatching order.', 'error');
+    }
+  };
+
+  const handleGenerateBill = async (orderId: string) => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/bills`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ orderId }),
+      });
+      if (resp.ok) {
+        const bill = (await resp.json()) as { billNumber?: string };
+        showToast(`Wholesale bill ${bill.billNumber || ''} generated`);
+      } else {
+        showToast('Could not generate bill right now.', 'error');
+      }
+    } catch {
+      showToast('Network error while generating bill.', 'error');
+    }
+  };
+
+  const handleConfirmOrder = async (deliverySlot: DeliverySlot, notes: string) => {
+    const items = snacks
+      .filter((s) => (pendingCart[s.id] ?? 0) > 0)
+      .map((s) => ({
+        snackId: s.id,
+        snackName: s.name,
+        packWeightGrams: s.packWeightGrams,
+        quantityPacks: pendingCart[s.id] ?? 0,
+        unitPriceInr: s.unitPriceInr,
+      }));
+    if (items.length === 0) {
+      showToast('Please select at least one snack pack from the catalog.', 'error');
+      navigate('/store/catalog');
+      return;
+    }
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/orders`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ items, deliverySlot, notes }),
+      });
+      if (resp.ok) {
+        const created = (await resp.json()) as { orderNumber?: string };
+        setPendingCart({});
+        showToast(`Order ${created.orderNumber || ''} placed!`);
+        await loadData();
+        navigate('/store/catalog', { replace: true });
+      } else {
+        const errData = (await resp.json()) as { message?: string };
+        showToast(errData.message || 'Could not place order.', 'error');
+      }
+    } catch {
+      showToast('Network error while placing order.', 'error');
+    }
   };
 
   const requestSignOut = () =>
@@ -96,27 +240,65 @@ const AppRouter: React.FC = () => {
                 t={t}
                 onPasswordSignIn={async (identifier, password) => {
                   const res = await signInWithPassword(identifier, password);
-                  if (res.ok) navigate(role === 'admin' ? '/admin' : '/store/catalog', { replace: true });
-                  else showToast(res.message ?? 'Could not sign in.', 'error');
+                  if (res.ok && res.user) {
+                    const nextRoute =
+                      res.user.role === 'admin'
+                        ? '/admin'
+                        : res.user.onboardingCompleted
+                        ? '/store/catalog'
+                        : '/onboarding';
+                    navigate(nextRoute, { replace: true });
+                  } else {
+                    showToast(res.message ?? 'Could not sign in.', 'error');
+                  }
+                }}
+                onPasswordSignUp={async (values) => {
+                  const res = await signUpWithPassword(values);
+                  if (res.ok) {
+                    showToast(res.message ?? 'Account created!');
+                    navigate('/onboarding', { replace: true });
+                  } else {
+                    showToast(res.message ?? 'Could not create account.', 'error');
+                  }
                 }}
                 onGoogleSignIn={async () => {
                   const res = await signInWithGoogle();
-                  if (res.ok && !res.redirecting) {
+                  if (res.ok && !res.redirecting && res.user) {
                     showToast('Signed in with Google');
-                    navigate(needsStoreOnboarding ? '/onboarding' : '/store/catalog', { replace: true });
+                    const nextRoute =
+                      res.user.role === 'admin'
+                        ? '/admin'
+                        : res.user.onboardingCompleted
+                        ? '/store/catalog'
+                        : '/onboarding';
+                    navigate(nextRoute, { replace: true });
                   } else if (!res.ok) {
                     showToast(res.message ?? 'Unable to complete Google sign-in right now.', 'error');
                   }
                 }}
                 onRequestPasswordReset={async (identifier) => {
                   const res = await requestPasswordReset(identifier);
-                  showToast(res.message ?? (res.ok ? 'Reset code sent' : 'Could not send reset code'), res.ok ? 'success' : 'error');
+                  showToast(
+                    res.message ?? (res.ok ? 'Reset code sent' : 'Could not send reset code'),
+                    res.ok ? 'success' : 'error'
+                  );
                   return res;
                 }}
-                onCompletePasswordReset={async (code, newPassword) => {
-                  const res = await completePasswordReset(code, newPassword);
-                  showToast(res.message ?? (res.ok ? 'Password updated' : 'Could not reset password'), res.ok ? 'success' : 'error');
-                  if (res.ok) navigate(role === 'admin' ? '/admin' : '/store/catalog', { replace: true });
+                onCompletePasswordReset={async (identifier, code, newPassword, confirmPassword) => {
+                  const res = await completePasswordReset(identifier, code, newPassword, confirmPassword);
+                  showToast(
+                    res.message ?? (res.ok ? 'Password updated' : 'Could not reset password'),
+                    res.ok ? 'success' : 'error'
+                  );
+                  if (res.ok && res.user) {
+                    const nextRoute =
+                      res.user.role === 'admin'
+                        ? '/admin'
+                        : res.user.onboardingCompleted
+                        ? '/store/catalog'
+                        : '/onboarding';
+                    navigate(nextRoute, { replace: true });
+                  }
                   return res;
                 }}
               />
@@ -132,10 +314,14 @@ const AppRouter: React.FC = () => {
               <div className="p-6">
                 <StoreOnboardingForm
                   t={t}
-                  onComplete={() => {
-                    markOnboardingComplete();
-                    showToast('Store profile saved');
-                    navigate('/store/catalog', { replace: true });
+                  onComplete={async (values) => {
+                    const res = await completeStoreOnboarding(values);
+                    if (res.ok) {
+                      showToast('Store profile saved');
+                      navigate('/store/catalog', { replace: true });
+                    } else {
+                      showToast(res.message ?? 'Could not save store profile.', 'error');
+                    }
                   }}
                 />
               </div>
@@ -160,9 +346,59 @@ const AppRouter: React.FC = () => {
                 onRequestSignOut={requestSignOut}
               >
                 <Routes>
-                  <Route path="/admin" element={role === 'admin' ? <AdminDashboardPage t={t} todaySalesInr={148250} pendingOrdersCount={14} lowStockCount={2} activeStoresCount={68} /> : <Navigate to="/store/catalog" replace />} />
-                  <Route path="/admin/inventory" element={role === 'admin' ? <InventoryPage t={t} snacks={[]} onQuickRestock={() => showToast('Stock updated')} onRefresh={() => showToast('Snack stock refreshed')} /> : <Navigate to="/store/catalog" replace />} />
-                  <Route path="/admin/orders" element={role === 'admin' ? <AdminOrdersPage t={t} orders={[]} onDispatchOrder={() => showToast('Order dispatched & stock updated')} onGenerateBill={() => showToast('Wholesale bill generated')} onRefresh={() => showToast('Store orders refreshed')} /> : <Navigate to="/store/catalog" replace />} />
+                  <Route
+                    path="/admin"
+                    element={
+                      role === 'admin' ? (
+                        <AdminDashboardPage
+                          t={t}
+                          todaySalesInr={summary.todaySalesInr}
+                          pendingOrdersCount={summary.pendingOrdersCount}
+                          lowStockCount={summary.lowStockCount}
+                          activeStoresCount={summary.activeStoresCount}
+                        />
+                      ) : (
+                        <Navigate to="/store/catalog" replace />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/admin/inventory"
+                    element={
+                      role === 'admin' ? (
+                        <InventoryPage
+                          t={t}
+                          snacks={snacks}
+                          onQuickRestock={(snackId, addKg) => void handleQuickRestock(snackId, addKg)}
+                          onRefresh={() => {
+                            void loadData();
+                            showToast('Snack stock refreshed');
+                          }}
+                        />
+                      ) : (
+                        <Navigate to="/store/catalog" replace />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/admin/orders"
+                    element={
+                      role === 'admin' ? (
+                        <AdminOrdersPage
+                          t={t}
+                          orders={orders}
+                          onDispatchOrder={(orderId) => void handleDispatchOrder(orderId)}
+                          onGenerateBill={(orderId) => void handleGenerateBill(orderId)}
+                          onRefresh={() => {
+                            void loadData();
+                            showToast('Store orders refreshed');
+                          }}
+                        />
+                      ) : (
+                        <Navigate to="/store/catalog" replace />
+                      )
+                    }
+                  />
                   <Route
                     path="/admin/settings"
                     element={
@@ -178,7 +414,10 @@ const AppRouter: React.FC = () => {
                         runtimeFlags={runtimeGate.flags}
                         onUpdateRuntimeFlags={async (patch) => {
                           const ok = await runtimeGate.updateFlags(patch);
-                          showToast(ok ? 'App availability settings updated' : 'Could not save settings right now', ok ? 'success' : 'error');
+                          showToast(
+                            ok ? 'App availability settings updated' : 'Could not save settings right now',
+                            ok ? 'success' : 'error'
+                          );
                         }}
                         onRunThreeMonthBackup={() => showToast('Backup verified & old records cleared')}
                         onSignOut={() => {
@@ -187,8 +426,28 @@ const AppRouter: React.FC = () => {
                       />
                     }
                   />
-                  <Route path="/store/catalog" element={<StoreCatalogPage t={t} snacks={[]} onProceedCheckout={() => navigate('/store/checkout')} />} />
-                  <Route path="/store/checkout" element={<StoreCheckoutPage t={t} onConfirmOrder={() => showToast('Order placed!')} />} />
+                  <Route
+                    path="/store/catalog"
+                    element={
+                      <StoreCatalogPage
+                        t={t}
+                        snacks={snacks}
+                        onProceedCheckout={(cart) => {
+                          setPendingCart(cart);
+                          navigate('/store/checkout');
+                        }}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/store/checkout"
+                    element={
+                      <StoreCheckoutPage
+                        t={t}
+                        onConfirmOrder={(deliverySlot, notes) => void handleConfirmOrder(deliverySlot, notes)}
+                      />
+                    }
+                  />
                   <Route
                     path="/store/settings"
                     element={

@@ -10,60 +10,76 @@ export async function triggerLocalBusinessNotification(
   body: string,
   deepLink: string
 ) {
-  const channelId = await notifee.createChannel({
-    id: `jaydev_${category}`,
-    name: category === 'stock_update' ? 'Stock Updates' : 'Bills & Orders',
-    importance: AndroidImportance.HIGH,
-  });
+  try {
+    const channelId = await notifee.createChannel({
+      id: `jaydev_${category}`,
+      name: category === 'stock_update' ? 'Stock Updates' : 'Bills & Orders',
+      importance: AndroidImportance.HIGH,
+    });
 
-  await notifee.displayNotification({
-    title,
-    body,
-    data: { deepLink, category },
-    android: { channelId, pressAction: { id: 'default' } },
-  });
+    await notifee.displayNotification({
+      title,
+      body,
+      data: { deepLink, category },
+      android: { channelId, pressAction: { id: 'default' } },
+    });
+  } catch {
+    // Non-blocking notification failure
+  }
 }
 
 export async function initNotifications(): Promise<() => void> {
-  await notifee.requestPermission();
-  await messaging().requestPermission();
-
+  const cleanups: Array<() => void> = [];
   const handleOpenLink = (url?: string) => {
-    if (url) void Linking.openURL(url);
+    if (url) void Linking.openURL(url).catch(() => {});
   };
 
-  // Cold-start tap redirection
-  const initialNotif = await notifee.getInitialNotification();
-  handleOpenLink(initialNotif?.notification?.data?.deepLink as string | undefined);
-  const initialFcm = await messaging().getInitialNotification();
-  handleOpenLink(initialFcm?.data?.deepLink as string | undefined);
+  try {
+    await notifee.requestPermission();
+    const initialNotif = await notifee.getInitialNotification();
+    handleOpenLink(initialNotif?.notification?.data?.deepLink as string | undefined);
 
-  // Foreground FCM -> Notifee local banner
-  const unsubFcm = messaging().onMessage(async (remoteMessage) => {
-    const deepLink = String(remoteMessage.data?.deepLink || 'jaydevnamkeens://orders');
-    await triggerLocalBusinessNotification(
-      (remoteMessage.data?.category as NotificationCategory) || 'billing',
-      remoteMessage.notification?.title ?? 'Jaydev Namkeens',
-      remoteMessage.notification?.body ?? 'You have a new update.',
-      deepLink
-    );
-  });
+    const unsubNotifee = notifee.onForegroundEvent(({ type, detail }) => {
+      if (type === EventType.PRESS) {
+        handleOpenLink(detail.notification?.data?.deepLink as string | undefined);
+      }
+    });
+    cleanups.push(unsubNotifee);
+  } catch {
+    // Non-blocking if Notifee permission or channel setup fails
+  }
 
-  // Background FCM tap redirection
-  const unsubOpened = messaging().onNotificationOpenedApp((remoteMessage) => {
-    handleOpenLink(remoteMessage.data?.deepLink as string | undefined);
-  });
+  try {
+    await messaging().requestPermission();
+    const initialFcm = await messaging().getInitialNotification();
+    handleOpenLink(initialFcm?.data?.deepLink as string | undefined);
 
-  // Foreground Notifee tap redirection
-  const unsubNotifee = notifee.onForegroundEvent(({ type, detail }) => {
-    if (type === EventType.PRESS) {
-      handleOpenLink(detail.notification?.data?.deepLink as string | undefined);
-    }
-  });
+    const unsubFcm = messaging().onMessage(async (remoteMessage) => {
+      const deepLink = String(remoteMessage.data?.deepLink || 'jaydevnamkeens://orders');
+      await triggerLocalBusinessNotification(
+        (remoteMessage.data?.category as NotificationCategory) || 'billing',
+        remoteMessage.notification?.title ?? 'Jaydev Namkeens',
+        remoteMessage.notification?.body ?? 'You have a new update.',
+        deepLink
+      );
+    });
+
+    const unsubOpened = messaging().onNotificationOpenedApp((remoteMessage) => {
+      handleOpenLink(remoteMessage.data?.deepLink as string | undefined);
+    });
+
+    cleanups.push(unsubFcm, unsubOpened);
+  } catch {
+    // Non-blocking if Firebase Messaging is unavailable on device
+  }
 
   return () => {
-    unsubFcm();
-    unsubOpened();
-    unsubNotifee();
+    for (const fn of cleanups) {
+      try {
+        fn();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
   };
 }
