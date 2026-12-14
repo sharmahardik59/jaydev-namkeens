@@ -1,0 +1,6 @@
+appId: com.jaydevnamkeens.app
+---
+- launchApp
+- assertVisible: "Jaydev Namkeens"
+- tapOn: "Sign In"
+- assertVisible: "Please enter your email or mobile number"

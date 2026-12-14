@@ -1,0 +1,34 @@
+{
+  "name": "@jaydev/web",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@clerk/clerk-react": "^5.19.0",
+    "@jaydev/api-client": "workspace:*",
+    "@jaydev/design-tokens": "workspace:*",
+    "@jaydev/domain": "workspace:*",
+    "@jaydev/i18n": "workspace:*",
+    "@jaydev/sync-engine": "workspace:*",
+    "dexie": "^4.0.10",
+    "firebase": "^11.1.0",
+    "formik": "^2.4.6",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.0.2",
+    "yup": "^1.6.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^3.4.16",
+    "vite": "^6.0.3"
+  }
+}

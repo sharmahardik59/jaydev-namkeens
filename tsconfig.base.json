@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@jaydev/domain": ["packages/domain/src/index.ts"],
+      "@jaydev/design-tokens": ["packages/design-tokens/src/index.ts"],
+      "@jaydev/i18n": ["packages/i18n/src/index.ts"],
+      "@jaydev/api-client": ["packages/api-client/src/index.ts"],
+      "@jaydev/sync-engine": ["packages/sync-engine/src/index.ts"]
+    }
+  }
+}

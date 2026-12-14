@@ -1,0 +1,21 @@
+name = "jaydev-namkeens-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+
+# Default (Development / Testing with Clerk test key)
+[vars]
+CLERK_JWKS_URL = "https://secure-mutt-7466.clerk.accounts.dev/.well-known/jwks.json"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jaydev-namkeens-db"
+database_id = "52b2ce59-fb49-4eda-8199-d510a29e538f"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "CATALOG_KV"
+id = "3e4f6c109ba54a45b5baf358a5b126dc"
+
+# Production override (`npx wrangler deploy --env production`)
+[env.production.vars]
+CLERK_JWKS_URL = "https://clerk.jaydev-namkeen.com/.well-known/jwks.json"

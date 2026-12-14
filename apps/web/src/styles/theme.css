@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --jn-bg: #FFF8F5;
+  --jn-surface-lowest: #FFFFFF;
+  --jn-surface-low: #FFF1E9;
+  --jn-surface-high: #F7E5D9;
+  --jn-primary: #8E4A00;
+  --jn-on-primary: #FFFFFF;
+  --jn-on-surface: #231A13;
+  --jn-on-surface-variant: #554336;
+  --jn-outline: #DBC2B1;
+}
+
+body {
+  background-color: var(--jn-bg);
+  color: var(--jn-on-surface);
+  font-family: 'Instrument Sans', 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.font-display { font-family: 'Alata', 'Noto Sans Gujarati', 'Noto Sans Devanagari', sans-serif; }
+.font-mono-num { font-family: 'Spline Sans Mono', monospace; font-variant-numeric: tabular-nums; }

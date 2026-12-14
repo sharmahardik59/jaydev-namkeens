@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Jaydev Namkeens",
+    "slug": "jaydev-namkeens",
+    "scheme": "jaydevnamkeens",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFF8F5"
+    },
+    "ios": {
+      "bundleIdentifier": "com.jaydevnamkeens.app",
+      "supportsTablet": true,
+      "associatedDomains": [
+        "applinks:app.jaydevnamkeens.in"
+      ],
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "android": {
+      "package": "com.jaydevnamkeens.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#C86A00"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.jaydevnamkeens.in",
+              "pathPrefix": "/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
+      "googleServicesFile": "./google-services.json"
+    }
+  }
+}

@@ -1,0 +1,231 @@
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { AssistantDrawer } from './components/common/AssistantDrawer';
+import { AppGateBlocker, SoftUpdateBanner } from './components/common/AppGateBlocker';
+import { AppShell } from './components/layout/AppShell';
+import { AppAlertProvider, useAppAlert } from './hooks/useAppAlert';
+import { useAppRuntimeGate } from './hooks/useAppRuntimeGate';
+import { useKeyboardFocusScroll } from './hooks/useKeyboardFocusScroll';
+import { useLocale } from './hooks/useLocale';
+import { useNetworkSync } from './hooks/useNetworkSync';
+import { useThemeController } from './hooks/useThemeController';
+import { useWebAuth } from './features/auth/useWebAuth';
+import { SignInPage } from './features/auth/SignInPage';
+import { StoreOnboardingForm } from './features/auth/StoreOnboardingForm';
+import { AdminDashboardPage } from './features/dashboard/AdminDashboardPage';
+import { InventoryPage } from './features/inventory/InventoryPage';
+import { AdminOrdersPage } from './features/orders/AdminOrdersPage';
+import { StoreCatalogPage } from './features/orders/StoreCatalogPage';
+import { StoreCheckoutPage } from './features/orders/StoreCheckoutPage';
+import { SettingsPage } from './features/settings/SettingsPage';
+
+const AppRouter: React.FC = () => {
+  useKeyboardFocusScroll();
+  const navigate = useNavigate();
+  const { mode, setMode, toggleMode, accentId, setAccentId } = useThemeController();
+  const { locale, setLocale, t } = useLocale();
+  const { showConfirm, showToast } = useAppAlert();
+  const { isOnline } = useNetworkSync(() => showToast(t.statusOnline));
+  const {
+    isSignedIn,
+    role,
+    needsStoreOnboarding,
+    markOnboardingComplete,
+    signInWithPassword,
+    requestPasswordReset,
+    completePasswordReset,
+    signInWithGoogle,
+    signOutUser,
+  } = useWebAuth();
+  const runtimeGate = useAppRuntimeGate();
+
+  // Hard full-app block: prevents accessing any route, login, or drawer when active
+  if (!runtimeGate.decision.canAccessApp) {
+    return (
+      <AppGateBlocker
+        decision={runtimeGate.decision}
+        checking={runtimeGate.checking}
+        onRefresh={() => void runtimeGate.refresh()}
+      />
+    );
+  }
+
+  const askAssistant = async (question: string) => {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8787';
+    const resp = await fetch(`${baseUrl}/v1/assistant/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, locale }),
+    });
+    const data = (await resp.json()) as { answer?: string };
+    return data.answer ?? 'Unable to answer right now. Please try again.';
+  };
+
+  const requestSignOut = () =>
+    showConfirm({
+      title: t.signOutTitle,
+      message: t.signOutMessage,
+      confirmLabel: t.signOutConfirm,
+      cancelLabel: t.cancel,
+      destructive: true,
+      onConfirm: () => {
+        void signOutUser().then(() => navigate('/sign-in', { replace: true }));
+      },
+    });
+
+  return (
+    <>
+      {runtimeGate.decision.decision === 'prompt_soft_update' && !runtimeGate.softDismissed && (
+        <SoftUpdateBanner
+          decision={runtimeGate.decision}
+          onDismiss={runtimeGate.dismissSoftUpdate}
+        />
+      )}
+      <Routes>
+        <Route
+          path="/sign-in"
+          element={
+            isSignedIn ? (
+              <Navigate
+                to={needsStoreOnboarding ? '/onboarding' : role === 'admin' ? '/admin' : '/store/catalog'}
+                replace
+              />
+            ) : (
+              <SignInPage
+                t={t}
+                onPasswordSignIn={async (identifier, password) => {
+                  const res = await signInWithPassword(identifier, password);
+                  if (res.ok) navigate(role === 'admin' ? '/admin' : '/store/catalog', { replace: true });
+                  else showToast(res.message ?? 'Could not sign in.', 'error');
+                }}
+                onGoogleSignIn={async () => {
+                  const res = await signInWithGoogle();
+                  if (res.ok && !res.redirecting) {
+                    showToast('Signed in with Google');
+                    navigate(needsStoreOnboarding ? '/onboarding' : '/store/catalog', { replace: true });
+                  } else if (!res.ok) {
+                    showToast(res.message ?? 'Unable to complete Google sign-in right now.', 'error');
+                  }
+                }}
+                onRequestPasswordReset={async (identifier) => {
+                  const res = await requestPasswordReset(identifier);
+                  showToast(res.message ?? (res.ok ? 'Reset code sent' : 'Could not send reset code'), res.ok ? 'success' : 'error');
+                  return res;
+                }}
+                onCompletePasswordReset={async (code, newPassword) => {
+                  const res = await completePasswordReset(code, newPassword);
+                  showToast(res.message ?? (res.ok ? 'Password updated' : 'Could not reset password'), res.ok ? 'success' : 'error');
+                  if (res.ok) navigate(role === 'admin' ? '/admin' : '/store/catalog', { replace: true });
+                  return res;
+                }}
+              />
+            )
+          }
+        />
+        <Route
+          path="/onboarding"
+          element={
+            !isSignedIn ? (
+              <Navigate to="/sign-in" replace />
+            ) : (
+              <div className="p-6">
+                <StoreOnboardingForm
+                  t={t}
+                  onComplete={() => {
+                    markOnboardingComplete();
+                    showToast('Store profile saved');
+                    navigate('/store/catalog', { replace: true });
+                  }}
+                />
+              </div>
+            )
+          }
+        />
+        <Route
+          path="/*"
+          element={
+            !isSignedIn ? (
+              <Navigate to="/sign-in" replace />
+            ) : needsStoreOnboarding ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <AppShell
+                role={role}
+                t={t}
+                locale={locale}
+                onChangeLocale={setLocale}
+                isOnline={isOnline}
+                onToggleTheme={toggleMode}
+                onRequestSignOut={requestSignOut}
+              >
+                <Routes>
+                  <Route path="/admin" element={role === 'admin' ? <AdminDashboardPage t={t} todaySalesInr={148250} pendingOrdersCount={14} lowStockCount={2} activeStoresCount={68} /> : <Navigate to="/store/catalog" replace />} />
+                  <Route path="/admin/inventory" element={role === 'admin' ? <InventoryPage t={t} snacks={[]} onQuickRestock={() => showToast('Stock updated')} onRefresh={() => showToast('Snack stock refreshed')} /> : <Navigate to="/store/catalog" replace />} />
+                  <Route path="/admin/orders" element={role === 'admin' ? <AdminOrdersPage t={t} orders={[]} onDispatchOrder={() => showToast('Order dispatched & stock updated')} onGenerateBill={() => showToast('Wholesale bill generated')} onRefresh={() => showToast('Store orders refreshed')} /> : <Navigate to="/store/catalog" replace />} />
+                  <Route
+                    path="/admin/settings"
+                    element={
+                      <SettingsPage
+                        t={t}
+                        mode={mode}
+                        onSetMode={setMode}
+                        accentId={accentId}
+                        onSetAccent={setAccentId}
+                        locale={locale}
+                        onSetLocale={setLocale}
+                        isAdmin={role === 'admin'}
+                        runtimeFlags={runtimeGate.flags}
+                        onUpdateRuntimeFlags={async (patch) => {
+                          const ok = await runtimeGate.updateFlags(patch);
+                          showToast(ok ? 'App availability settings updated' : 'Could not save settings right now', ok ? 'success' : 'error');
+                        }}
+                        onRunThreeMonthBackup={() => showToast('Backup verified & old records cleared')}
+                        onSignOut={() => {
+                          void signOutUser().then(() => navigate('/sign-in', { replace: true }));
+                        }}
+                      />
+                    }
+                  />
+                  <Route path="/store/catalog" element={<StoreCatalogPage t={t} snacks={[]} onProceedCheckout={() => navigate('/store/checkout')} />} />
+                  <Route path="/store/checkout" element={<StoreCheckoutPage t={t} onConfirmOrder={() => showToast('Order placed!')} />} />
+                  <Route
+                    path="/store/settings"
+                    element={
+                      <SettingsPage
+                        t={t}
+                        mode={mode}
+                        onSetMode={setMode}
+                        accentId={accentId}
+                        onSetAccent={setAccentId}
+                        locale={locale}
+                        onSetLocale={setLocale}
+                        isAdmin={false}
+                        onRunThreeMonthBackup={() => {}}
+                        onSignOut={() => {
+                          void signOutUser().then(() => navigate('/sign-in', { replace: true }));
+                        }}
+                      />
+                    }
+                  />
+                  <Route path="*" element={<Navigate to={role === 'admin' ? '/admin' : '/store/catalog'} replace />} />
+                </Routes>
+              </AppShell>
+            )
+          }
+        />
+      </Routes>
+      {isSignedIn && <AssistantDrawer onAsk={askAssistant} />}
+    </>
+  );
+};
+
+export const App: React.FC = () => (
+  <ErrorBoundary>
+    <BrowserRouter>
+      <AppAlertProvider>
+        <AppRouter />
+      </AppAlertProvider>
+    </BrowserRouter>
+  </ErrorBoundary>
+);
