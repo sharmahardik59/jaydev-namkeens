@@ -19,6 +19,8 @@ import { InventoryPage } from './features/inventory/InventoryPage';
 import { AdminOrdersPage } from './features/orders/AdminOrdersPage';
 import { StoreCatalogPage } from './features/orders/StoreCatalogPage';
 import { StoreCheckoutPage } from './features/orders/StoreCheckoutPage';
+import { StoreOrdersPage } from './features/orders/StoreOrdersPage';
+import { BillsPage, type BillListItem } from './features/billing/BillsPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 
 const API_BASE_URL =
@@ -56,6 +58,7 @@ const AppRouter: React.FC = () => {
 
   const [snacks, setSnacks] = useState<SnackItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [bills, setBills] = useState<BillListItem[]>([]);
   const [summary, setSummary] = useState<DashboardSummary>({
     todaySalesInr: 0,
     pendingOrdersCount: 0,
@@ -67,9 +70,10 @@ const AppRouter: React.FC = () => {
   const loadData = useCallback(async () => {
     if (!token) return;
     try {
-      const [invResp, ordResp, sumResp] = await Promise.all([
+      const [invResp, ordResp, billResp, sumResp] = await Promise.all([
         fetch(`${API_BASE_URL}/v1/inventory`, { headers: authHeaders }),
         fetch(`${API_BASE_URL}/v1/orders`, { headers: authHeaders }),
+        fetch(`${API_BASE_URL}/v1/bills`, { headers: authHeaders }),
         fetch(`${API_BASE_URL}/v1/dashboard/summary`, { headers: authHeaders }),
       ]);
       if (invResp.ok) {
@@ -79,6 +83,10 @@ const AppRouter: React.FC = () => {
       if (ordResp.ok) {
         const ordData = (await ordResp.json()) as Order[];
         setOrders(Array.isArray(ordData) ? ordData : []);
+      }
+      if (billResp.ok) {
+        const billData = (await billResp.json()) as BillListItem[];
+        setBills(Array.isArray(billData) ? billData : []);
       }
       if (sumResp.ok) {
         const sumData = (await sumResp.json()) as DashboardSummary;
@@ -162,6 +170,7 @@ const AppRouter: React.FC = () => {
       if (resp.ok) {
         const bill = (await resp.json()) as { billNumber?: string };
         showToast(`Wholesale bill ${bill.billNumber || ''} generated`);
+        await loadData();
       } else {
         showToast('Could not generate bill right now.', 'error');
       }
@@ -196,7 +205,7 @@ const AppRouter: React.FC = () => {
         setPendingCart({});
         showToast(`Order ${created.orderNumber || ''} placed!`);
         await loadData();
-        navigate('/store/catalog', { replace: true });
+        navigate('/store/orders', { replace: true });
       } else {
         const errData = (await resp.json()) as { message?: string };
         showToast(errData.message || 'Could not place order.', 'error');
@@ -356,6 +365,10 @@ const AppRouter: React.FC = () => {
                           pendingOrdersCount={summary.pendingOrdersCount}
                           lowStockCount={summary.lowStockCount}
                           activeStoresCount={summary.activeStoresCount}
+                          snacks={snacks}
+                          orders={orders}
+                          onQuickRestock={(snackId, addKg) => void handleQuickRestock(snackId, addKg)}
+                          onDispatchOrder={(orderId) => void handleDispatchOrder(orderId)}
                         />
                       ) : (
                         <Navigate to="/store/catalog" replace />
@@ -396,6 +409,24 @@ const AppRouter: React.FC = () => {
                         />
                       ) : (
                         <Navigate to="/store/catalog" replace />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/admin/bills"
+                    element={
+                      role === 'admin' ? (
+                        <BillsPage
+                          t={t}
+                          bills={bills}
+                          isAdmin
+                          onRefresh={() => {
+                            void loadData();
+                            showToast('Wholesale bills refreshed');
+                          }}
+                        />
+                      ) : (
+                        <Navigate to="/store/bills" replace />
                       )
                     }
                   />
@@ -445,6 +476,33 @@ const AppRouter: React.FC = () => {
                       <StoreCheckoutPage
                         t={t}
                         onConfirmOrder={(deliverySlot, notes) => void handleConfirmOrder(deliverySlot, notes)}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/store/orders"
+                    element={
+                      <StoreOrdersPage
+                        t={t}
+                        orders={orders}
+                        onRefresh={() => {
+                          void loadData();
+                          showToast('Orders refreshed');
+                        }}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/store/bills"
+                    element={
+                      <BillsPage
+                        t={t}
+                        bills={bills}
+                        isAdmin={false}
+                        onRefresh={() => {
+                          void loadData();
+                          showToast('Bills refreshed');
+                        }}
                       />
                     }
                   />
