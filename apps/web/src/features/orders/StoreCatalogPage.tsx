@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { buildOrderItems, isLowStock, type SnackCategory, type SnackItem } from '@jaydev/domain';
+import { isLowStock, type SnackCategory, type SnackItem } from '@jaydev/domain';
 import { formatInr, formatWeight, type TranslationDictionary } from '@jaydev/i18n';
+import { MaterialIcon } from '../../components/common/MaterialIcon';
+import { getSnackPhotoUrl, SNACK_CATEGORY_LABELS } from '../../services/stitchAssets';
 
 interface Props {
   t: TranslationDictionary;
@@ -19,141 +21,165 @@ const CATEGORIES: Array<{ id: 'all' | SnackCategory; label: string }> = [
 
 export const StoreCatalogPage: React.FC<Props> = ({ t, snacks, onProceedCheckout }) => {
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [category, setCategory] = useState<'all' | SnackCategory>('all');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | SnackCategory>('all');
   const [query, setQuery] = useState('');
-
-  const updateQty = (snackId: string, delta: number) =>
-    setCart((prev) => ({ ...prev, [snackId]: Math.max(0, (prev[snackId] ?? 0) + delta) }));
 
   const filteredSnacks = useMemo(() => {
     const q = query.trim().toLowerCase();
     return snacks.filter((s) => {
-      if (category !== 'all' && s.category !== category) return false;
-      if (!q) return true;
-      return s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q);
+      const catMatch = selectedCategory === 'all' || s.category === selectedCategory;
+      const qMatch = !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q);
+      return catMatch && qMatch;
     });
-  }, [snacks, category, query]);
+  }, [snacks, selectedCategory, query]);
 
-  const summary = useMemo(
-    () =>
-      buildOrderItems(
-        snacks.map((s) => ({
-          snackId: s.id,
-          snackName: s.name,
-          packWeightGrams: s.packWeightGrams,
-          quantityPacks: cart[s.id] ?? 0,
-          unitPriceInr: s.unitPriceInr,
-        }))
-      ),
-    [snacks, cart]
-  );
+  const totalPacks = Object.values(cart).reduce((a, b) => a + b, 0);
+  const totalInr = snacks.reduce((sum, s) => sum + (cart[s.id] ?? 0) * s.unitPriceInr, 0);
 
   return (
-    <section className="space-y-5 pb-28">
+    <section className="space-y-5 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl">{t.navCatalog}</h1>
-          <p className="text-xs opacity-70">Fresh wholesale namkeen packs direct from Sihunj Chowkdi Hub</p>
+          <p className="text-sm opacity-75">
+            Fresh Sihunj Chowkdi wholesale batches — tap + to add packs to your store order.
+          </p>
         </div>
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search snack name or code..."
-          className="w-full max-w-xs rounded-xl border px-3.5 py-2 text-sm"
-          style={{ borderColor: 'var(--jn-outline)', background: 'var(--jn-surface-lowest)' }}
-        />
+        <div
+          className="flex w-full items-center gap-2 rounded-xl border px-3 py-2 sm:w-72"
+          style={{ background: 'var(--jn-surface-lowest)', borderColor: 'var(--jn-outline)' }}
+        >
+          <MaterialIcon name="search" size={18} className="opacity-60" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search Sev, Chawana, Wafers..."
+            className="w-full bg-transparent text-sm outline-none"
+          />
+        </div>
       </div>
 
+      {/* Stitch Category Filter Pills */}
       <div className="flex flex-wrap gap-2">
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setCategory(cat.id)}
-            className="rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors"
-            style={
-              category === cat.id
-                ? { backgroundColor: 'var(--jn-primary)', color: '#FFFFFF' }
-                : { backgroundColor: 'var(--jn-surface-low)', color: 'var(--jn-on-surface)' }
-            }
-          >
-            {cat.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredSnacks.map((snack) => {
-          const qty = cart[snack.id] ?? 0;
-          const low = isLowStock(snack.availableStockKg, snack.lowStockThresholdKg);
+        {CATEGORIES.map((cat) => {
+          const active = selectedCategory === cat.id;
           return (
-            <div
-              key={snack.id}
-              className="flex flex-col justify-between rounded-2xl border p-5"
-              style={{ background: 'var(--jn-surface-lowest)', borderColor: 'var(--jn-outline)' }}
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold transition-all ${
+                active ? 'text-white shadow-sm' : 'opacity-80 hover:opacity-100'
+              }`}
+              style={{
+                backgroundColor: active ? 'var(--jn-primary)' : 'var(--jn-surface-lowest)',
+                borderColor: active ? 'var(--jn-primary)' : 'var(--jn-outline)',
+              }}
             >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-base font-semibold">{snack.name}</h2>
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                    style={
-                      low
-                        ? { backgroundColor: '#FFE8C2', color: '#9A5B00' }
-                        : { backgroundColor: '#D1F2E1', color: '#146C43' }
-                    }
-                  >
-                    {snack.availableStockKg} kg
-                  </span>
-                </div>
-                <p className="font-mono-num mt-0.5 text-xs opacity-70">
-                  {snack.code} • {formatWeight(snack.packWeightGrams)}
-                </p>
-                <p className="font-mono-num mt-2 text-lg font-bold" style={{ color: 'var(--jn-primary)' }}>
-                  {formatInr(snack.unitPriceInr)}
-                </p>
-              </div>
-              <div className="mt-4 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => updateQty(snack.id, -1)}
-                  className="h-9 w-9 rounded-xl border font-bold"
-                  style={{ borderColor: 'var(--jn-outline)' }}
-                >
-                  -
-                </button>
-                <span className="font-mono-num text-base font-semibold">{qty}</span>
-                <button
-                  type="button"
-                  onClick={() => updateQty(snack.id, 1)}
-                  className="h-9 w-9 rounded-xl font-bold text-white"
-                  style={{ backgroundColor: 'var(--jn-primary)' }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
+              {cat.label}
+            </button>
           );
         })}
       </div>
 
-      {summary.totalPacks > 0 && (
+      {/* Stitch Product Photo Cards Grid */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {filteredSnacks.map((snack) => {
+          const qty = cart[snack.id] ?? 0;
+          const low = isLowStock(snack);
+          return (
+            <article
+              key={snack.id}
+              className="group overflow-hidden rounded-2xl border transition-shadow hover:shadow-md"
+              style={{ background: 'var(--jn-surface-lowest)', borderColor: 'var(--jn-outline)' }}
+            >
+              <div className="relative h-44 w-full overflow-hidden bg-black/5">
+                <img
+                  src={getSnackPhotoUrl(snack.category)}
+                  alt={snack.name}
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <span
+                  className="absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm"
+                  style={{ backgroundColor: 'rgba(35, 26, 19, 0.78)' }}
+                >
+                  {SNACK_CATEGORY_LABELS[snack.category]}
+                </span>
+                <span
+                  className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold shadow-sm ${
+                    low ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {low ? `Low: ${snack.availableStockKg} kg` : `${snack.availableStockKg} kg ready`}
+                </span>
+              </div>
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-semibold leading-snug">{snack.name}</h2>
+                    <p className="font-mono-num text-xs opacity-65">
+                      {snack.code} • {formatWeight(snack.packWeightGrams)} pack
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 flex items-center justify-between">
+                  <div>
+                    <p className="font-mono-num text-lg font-bold" style={{ color: 'var(--jn-primary)' }}>
+                      {formatInr(snack.unitPriceInr)}
+                    </p>
+                    <p className="text-[11px] opacity-65">per wholesale pack</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${snack.name}`}
+                      onClick={() =>
+                        setCart((p) => ({ ...p, [snack.id]: Math.max(0, (p[snack.id] ?? 0) - 1) }))
+                      }
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border text-base font-bold transition-colors hover:opacity-80"
+                      style={{ borderColor: 'var(--jn-outline)', background: 'var(--jn-surface-low)' }}
+                    >
+                      −
+                    </button>
+                    <span className="font-mono-num w-7 text-center text-sm font-bold">{qty}</span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${snack.name}`}
+                      onClick={() => setCart((p) => ({ ...p, [snack.id]: (p[snack.id] ?? 0) + 1 }))}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-base font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+                      style={{ backgroundColor: 'var(--jn-primary)' }}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Floating Stitch Saffron Cart Bar */}
+      {totalPacks > 0 && (
         <div
-          className="fixed bottom-16 md:bottom-4 left-1/2 z-30 flex w-[92%] max-w-2xl -translate-x-1/2 items-center justify-between rounded-2xl px-5 py-3.5 text-white shadow-xl"
+          className="fixed bottom-16 left-4 right-4 z-30 mx-auto flex max-w-2xl items-center justify-between rounded-2xl px-5 py-3.5 text-white shadow-xl md:bottom-6"
           style={{ backgroundColor: 'var(--jn-primary)' }}
         >
-          <div>
-            <p className="font-mono-num text-xs opacity-90">
-              {summary.totalPacks} packs • {summary.totalWeightKg} kg
-            </p>
-            <p className="font-mono-num text-lg font-bold">{formatInr(summary.subtotalInr)}</p>
+          <div className="flex items-center gap-3">
+            <MaterialIcon name="shopping_bag" size={24} filled />
+            <div>
+              <p className="text-xs opacity-90">{totalPacks} wholesale packs selected</p>
+              <p className="font-mono-num text-lg font-bold">{formatInr(totalInr)}</p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => onProceedCheckout(cart)}
-            className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-stone-900"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-sm font-bold shadow-sm transition-opacity hover:opacity-95"
+            style={{ color: '#231A13' }}
           >
-            {t.placeOrder}
+            <span>Review Order</span>
+            <MaterialIcon name="arrow_forward" size={16} />
           </button>
         </div>
       )}

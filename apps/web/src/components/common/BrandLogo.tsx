@@ -1,12 +1,18 @@
 import React from 'react';
+import { STITCH_BRAND_EMBLEM } from '../../services/stitchAssets';
 
-export const BrandLogo: React.FC<{ size?: number }> = ({ size = 40 }) => (
+interface Props {
+  size?: number;
+  className?: string;
+}
+
+export const BrandLogo: React.FC<Props> = ({ size = 40, className = '' }) => (
   <img
-    src="/icon-192.png"
-    alt="Jaydev Namkeens"
+    src={STITCH_BRAND_EMBLEM}
+    alt="Jaydev Namkeens Emblem"
     width={size}
     height={size}
-    className="rounded-xl object-cover shadow-sm"
-    loading="eager"
+    className={`shrink-0 rounded-xl object-cover shadow-sm ${className}`}
+    style={{ width: size, height: size }}
   />
 );

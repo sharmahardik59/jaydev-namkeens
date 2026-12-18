@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -31,6 +32,7 @@ import { useThemeController } from './hooks/useThemeController';
 import { prefsStorage } from './storage/mmkv';
 import { initNotifications } from './services/notifications';
 import { openStoreDeliveryDirections } from './services/mapsLauncher';
+import { getSnackPhotoSource, STITCH_BRAND_EMBLEM } from './services/stitchAssets';
 import { AppDialog } from './components/common/AppDialog';
 import { AppGateBlocker, SoftUpdateBanner } from './components/common/AppGateBlocker';
 import { KeyboardSafeScreen } from './components/common/KeyboardSafeScreen';
@@ -323,7 +325,7 @@ const MobileContent: React.FC = () => {
 
   const generateBillForOrder = async (orderId: string) => {
     try {
-      const resp = await fetch(`${API_BASE_URL}/v1/bills/generate`, {
+      const resp = await fetch(`${API_BASE_URL}/v1/bills`, {
         method: 'POST',
         headers: auth.authHeaders,
         body: JSON.stringify({ orderId }),
@@ -334,6 +336,24 @@ const MobileContent: React.FC = () => {
         void loadData();
       } else {
         Alert.alert('Bill Notice', data.message || 'Could not generate bill right now.');
+      }
+    } catch {
+      Alert.alert('Offline', 'Could not reach server. Please try again when online.');
+    }
+  };
+
+  const updateBillStatus = async (billId: string, paymentStatus: BillPaymentStatus) => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/bills/${billId}/status`, {
+        method: 'PATCH',
+        headers: auth.authHeaders,
+        body: JSON.stringify({ paymentStatus }),
+      });
+      if (resp.ok) {
+        Alert.alert('Bill Updated', `Bill marked as ${paymentStatus}.`);
+        void loadData();
+      } else {
+        Alert.alert('Update Failed', 'Could not update bill status.');
       }
     } catch {
       Alert.alert('Offline', 'Could not reach server. Please try again when online.');
@@ -578,6 +598,7 @@ const MobileContent: React.FC = () => {
                 { backgroundColor: c.surfaceLowest, borderColor: c.outlineVariant },
               ]}
             >
+              <Image source={getSnackPhotoSource(item.category)} style={styles.snackThumb} />
               <View style={{ flex: 1, paddingRight: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <Text style={[styles.cardTitle, { color: c.onSurface }]}>{item.name}</Text>
@@ -755,12 +776,28 @@ const MobileContent: React.FC = () => {
                   >
                     <Text style={[styles.secondaryBtnText, { color: c.onSurface }]}>Route</Text>
                   </Pressable>
-                  {item.status !== 'dispatched' && item.status !== 'delivered' && (
+                  {item.status === 'pending' && (
+                    <Pressable
+                      onPress={() => void updateOrderStatus(item.id, 'packed')}
+                      style={[styles.secondaryBtn, { borderColor: c.primary }]}
+                    >
+                      <Text style={[styles.secondaryBtnText, { color: c.primary }]}>Pack</Text>
+                    </Pressable>
+                  )}
+                  {(item.status === 'pending' || item.status === 'packed') && (
                     <Pressable
                       onPress={() => void updateOrderStatus(item.id, 'dispatched')}
                       style={[styles.actionPill, { backgroundColor: c.primary }]}
                     >
                       <Text style={[styles.actionPillText, { color: c.onPrimary }]}>Dispatch</Text>
+                    </Pressable>
+                  )}
+                  {item.status === 'dispatched' && (
+                    <Pressable
+                      onPress={() => void updateOrderStatus(item.id, 'delivered')}
+                      style={[styles.actionPill, { backgroundColor: c.success }]}
+                    >
+                      <Text style={[styles.actionPillText, { color: '#FFFFFF' }]}>Delivered</Text>
                     </Pressable>
                   )}
                   <Pressable
@@ -865,11 +902,34 @@ const MobileContent: React.FC = () => {
                 <Text style={[styles.cardMeta, { color: c.onSurfaceVariant }]}>
                   Order {item.orderNumber} • {formatIstTime(item.issuedAt)}
                 </Text>
-                <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                <View style={[styles.rowBetween, { marginTop: 8 }]}>
                   <Text style={[styles.cardPrice, { color: c.primary, marginTop: 0 }]}>
                     {formatInr(item.grandTotalInr)}
                   </Text>
-                  <Text style={[styles.linkText, { color: c.primary }]}>View Receipt →</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    {isAdmin && (
+                      <Pressable
+                        onPress={() =>
+                          void updateBillStatus(
+                            item.id,
+                            item.paymentStatus === 'paid' ? 'unpaid' : 'paid'
+                          )
+                        }
+                        style={[
+                          styles.actionPill,
+                          {
+                            backgroundColor:
+                              item.paymentStatus === 'paid' ? c.warning : c.success,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.actionPillText, { color: '#FFFFFF' }]}>
+                          {item.paymentStatus === 'paid' ? 'Unpaid' : 'Mark Paid'}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Text style={[styles.linkText, { color: c.primary }]}>Receipt →</Text>
+                  </View>
                 </View>
               </Pressable>
             );
@@ -924,11 +984,14 @@ const MobileContent: React.FC = () => {
               { backgroundColor: c.surfaceLowest, borderBottomColor: c.outlineVariant },
             ]}
           >
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.headerTitle, { color: c.onSurface }]}>{t.brandName}</Text>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Image source={STITCH_BRAND_EMBLEM} style={styles.brandEmblem} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.headerTitle, { color: c.onSurface }]}>{t.brandName}</Text>
               <Text style={[styles.headerSub, { color: c.onSurfaceVariant }]} numberOfLines={1}>
                 {auth.user?.fullName} • {isAdmin ? 'Admin Hub' : auth.store?.storeName || 'Store Partner'}
               </Text>
+              </View>
             </View>
             <Pressable
               onPress={() => setActiveTab('settings')}
@@ -1216,6 +1279,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
   },
+  brandEmblem: { width: 38, height: 38, borderRadius: 10 },
+  snackThumb: { width: 58, height: 58, borderRadius: 12, marginRight: 12 },
   headerTitle: { fontSize: 18, fontWeight: '800' },
   headerSub: { fontSize: 12, marginTop: 2 },
   rolePill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },

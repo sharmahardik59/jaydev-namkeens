@@ -38,6 +38,49 @@ inventoryRoutes.post('/', requireAdmin, async (c) => {
   return c.json({ id, ...parsed, isActive: true, updatedAt: now }, 201);
 });
 
+inventoryRoutes.patch('/:snackId', requireAdmin, async (c) => {
+  const snackId = c.req.param('snackId');
+  const existing = await c.env.DB.prepare('SELECT * FROM snacks WHERE id = ?')
+    .bind(snackId)
+    .first<Record<string, unknown>>();
+  if (!existing) return c.json({ message: 'Snack not found.' }, 404);
+
+  const body = (await c.req.json()) as Partial<{
+    name: string;
+    unitPriceInr: number;
+    lowStockThresholdKg: number;
+    availableStockKg: number;
+  }>;
+  const now = new Date().toISOString();
+  const nextName = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : String(existing.name);
+  const nextPrice =
+    typeof body.unitPriceInr === 'number' && body.unitPriceInr > 0
+      ? body.unitPriceInr
+      : Number(existing.unit_price_inr);
+  const nextThreshold =
+    typeof body.lowStockThresholdKg === 'number' && body.lowStockThresholdKg >= 0
+      ? body.lowStockThresholdKg
+      : Number(existing.low_stock_threshold_kg);
+  const nextStock =
+    typeof body.availableStockKg === 'number' && body.availableStockKg >= 0
+      ? body.availableStockKg
+      : Number(existing.available_stock_kg);
+
+  await c.env.DB.prepare(
+    'UPDATE snacks SET name = ?, unit_price_inr = ?, low_stock_threshold_kg = ?, available_stock_kg = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(nextName, nextPrice, nextThreshold, nextStock, now, snackId)
+    .run();
+
+  await c.env.CATALOG_KV.delete('catalog:active');
+  const updated = await c.env.DB.prepare(
+    'SELECT id, code, name, category, pack_weight_grams as packWeightGrams, unit_price_inr as unitPriceInr, available_stock_kg as availableStockKg, low_stock_threshold_kg as lowStockThresholdKg, is_active as isActive, updated_at as updatedAt FROM snacks WHERE id = ?'
+  )
+    .bind(snackId)
+    .first();
+  return c.json(updated);
+});
+
 inventoryRoutes.post('/:snackId/restock', requireAdmin, async (c) => {
   const snackId = c.req.param('snackId');
   const user = c.get('user');

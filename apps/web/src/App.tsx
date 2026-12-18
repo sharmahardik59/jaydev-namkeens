@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import type { DeliverySlot, Order, SnackItem } from '@jaydev/domain';
+import type { DeliverySlot, Order, OrderStatus, SnackItem } from '@jaydev/domain';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AssistantDrawer } from './components/common/AssistantDrawer';
 import { AppGateBlocker, SoftUpdateBanner } from './components/common/AppGateBlocker';
@@ -15,7 +15,7 @@ import { useWebAuth } from './features/auth/useWebAuth';
 import { SignInPage } from './features/auth/SignInPage';
 import { StoreOnboardingForm } from './features/auth/StoreOnboardingForm';
 import { AdminDashboardPage } from './features/dashboard/AdminDashboardPage';
-import { InventoryPage } from './features/inventory/InventoryPage';
+import { InventoryPage, type NewSnackPayload } from './features/inventory/InventoryPage';
 import { AdminOrdersPage } from './features/orders/AdminOrdersPage';
 import { StoreCatalogPage } from './features/orders/StoreCatalogPage';
 import { StoreCheckoutPage } from './features/orders/StoreCheckoutPage';
@@ -176,6 +176,85 @@ const AppRouter: React.FC = () => {
       }
     } catch {
       showToast('Network error while generating bill.', 'error');
+    }
+  };
+
+  const handleAddSnack = async (payload: NewSnackPayload): Promise<boolean> => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/inventory`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        showToast(`Added ${payload.name} to wholesale stock`);
+        await loadData();
+        return true;
+      }
+      showToast('Could not add snack right now.', 'error');
+      return false;
+    } catch {
+      showToast('Network error while adding snack.', 'error');
+      return false;
+    }
+  };
+
+  const handleUpdateSnack = async (
+    snackId: string,
+    patch: { unitPriceInr?: number; lowStockThresholdKg?: number; availableStockKg?: number }
+  ): Promise<boolean> => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/inventory/${snackId}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        showToast('Snack pricing & threshold updated');
+        await loadData();
+        return true;
+      }
+      showToast('Could not update snack right now.', 'error');
+      return false;
+    } catch {
+      showToast('Network error while updating snack.', 'error');
+      return false;
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status }),
+      });
+      if (resp.ok) {
+        showToast(`Order marked as ${status}`);
+        await loadData();
+      } else {
+        showToast('Could not update order status right now.', 'error');
+      }
+    } catch {
+      showToast('Network error while updating order.', 'error');
+    }
+  };
+
+  const handleUpdateBillStatus = async (billId: string, paymentStatus: 'paid' | 'unpaid' | 'overdue') => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/v1/bills/${billId}/status`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ paymentStatus }),
+      });
+      if (resp.ok) {
+        showToast(`Bill marked as ${paymentStatus}`);
+        await loadData();
+      } else {
+        showToast('Could not update bill status right now.', 'error');
+      }
+    } catch {
+      showToast('Network error while updating bill status.', 'error');
     }
   };
 
@@ -383,6 +462,8 @@ const AppRouter: React.FC = () => {
                           t={t}
                           snacks={snacks}
                           onQuickRestock={(snackId, addKg) => void handleQuickRestock(snackId, addKg)}
+                          onAddSnack={handleAddSnack}
+                          onUpdateSnack={handleUpdateSnack}
                           onRefresh={() => {
                             void loadData();
                             showToast('Snack stock refreshed');
@@ -400,7 +481,7 @@ const AppRouter: React.FC = () => {
                         <AdminOrdersPage
                           t={t}
                           orders={orders}
-                          onDispatchOrder={(orderId) => void handleDispatchOrder(orderId)}
+                          onUpdateStatus={(orderId, status) => void handleUpdateOrderStatus(orderId, status)}
                           onGenerateBill={(orderId) => void handleGenerateBill(orderId)}
                           onRefresh={() => {
                             void loadData();
@@ -420,6 +501,7 @@ const AppRouter: React.FC = () => {
                           t={t}
                           bills={bills}
                           isAdmin
+                          onUpdatePaymentStatus={(billId, st) => void handleUpdateBillStatus(billId, st)}
                           onRefresh={() => {
                             void loadData();
                             showToast('Wholesale bills refreshed');
